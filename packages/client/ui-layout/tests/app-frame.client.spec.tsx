@@ -366,6 +366,23 @@ describe('AppFrame normal width concessions', () => {
     expect(tracks(frame)[0]).toBe(400)
   })
 
+  it('overlays the expanded left sidebar on a 448px Web frame without changing its center track', () => {
+    const { frame, instance, sidebarOwner } = mountFrame()
+    resize(448)
+    const collapsedTracks = frame.style.gridTemplateColumns
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.dataset.sidebarOverlay).toBe('true')
+    expect(frame.style.gridTemplateColumns).toBe(collapsedTracks)
+    expect(sidebarOwner()).toEqual({ collapsed: false, width: 280 })
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.dataset.sidebarOverlay).toBeUndefined()
+    resize(980)
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.dataset.sidebarOverlay).toBeUndefined()
+    expect(tracks(frame)[0]).toBe(280)
+  })
+
   it('re-expands a wide-closed sidebar at the default width while narrow', () => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.toggleSidebar() })
