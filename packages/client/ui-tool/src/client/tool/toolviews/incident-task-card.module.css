@@ -1,0 +1,55 @@
+.card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(12px, 3vw, 18px);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 12px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  overflow-wrap: anywhere;
+}
+
+.card h3, .card p { margin: 0; }
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+}
+
+.header h3 { font-size: 1.14em; }
+.header p { margin-top: 4px; color: var(--dsw-alias-label-caption); }
+
+.phase {
+  white-space: nowrap;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  padding: 3px 10px;
+}
+
+.callout {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid currentColor;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 6px;
+}
+
+.next { display: grid; gap: 4px; }
+.details { border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); padding-top: 10px; }
+.details summary { cursor: pointer; padding-block: 4px; }
+.details p, .details ul { margin: 8px 0 0; }
+.details li { margin-block: 4px; }
+.details li span { margin-inline-start: 8px; }
+
+.timings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 8px 0;
+}
+.timings dt { color: var(--dsw-alias-label-caption); }
+.timings dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
