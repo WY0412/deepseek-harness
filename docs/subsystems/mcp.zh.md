@@ -141,3 +141,9 @@ Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resou
 ## ACK 取证预算
 
 云端 `ack` 连接的工作负载状态、事件和 Pod 日志工具，从该轮首次取证起共享 25 秒预算。单次逻辑调用最多 10 秒，包含最多一次明确允许的重试。事件和日志在重试时沿用首次查询窗口。部分或截断结果保留给 Agent。其他 MCP 工具沿用配置中的超时。
+
+## 排障任务
+
+云端 `ack` 的 Streamable HTTP 配置指定 `incidentControlOrigin` 后启用排障工具。填写可信的集群内 DSH Control 服务地址，例如 `http://dsh-control.dsh.svc`。控制面必须执行迁移 019 并启用任务功能，池 Pod 通过直连地址匹配有效租约。工具可显式开始、续办或追加任务事件。续办的会话卡片显示当前阶段和已有证据。
+
+可选场景包括 5xx、发布失败、Pod 反复重启和未分类事故。5xx 试运行使用 `incidentMetricProfile` 配置 `clusterId`、`namespace`、`service`、`errorRateQuery`、`versionComparisonQuery` 和 `versionLabel`。PromQL 必须限定在声明的服务。新建和续办时会返回当前任务时间窗内的获准查询。证据充分的结论须引用有效错误率和至少两个不同版本的对照结果。会话卡片展示已记录的时间点。

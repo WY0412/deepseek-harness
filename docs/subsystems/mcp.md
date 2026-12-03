@@ -141,3 +141,9 @@ Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resou
 ## ACK evidence limits
 
 For the cloud `ack` connection, the workload status, event, and Pod log tools share a 25-second collection budget starting with the first evidence call in a turn. Each logical call has up to 10 seconds, including at most one explicitly permitted retry. Event and log retries reuse the initial time window. Partial or truncated evidence is retained for the agent. Other MCP tools keep their configured timeout.
+
+## Incident tasks
+
+Set `incidentControlOrigin` on the cloud `ack` Streamable HTTP configuration to opt in to the incident tools. Use the trusted in-cluster DSH Control service origin, such as `http://dsh-control.dsh.svc`. The pool's direct peer identity must have an active lease, and DSH Control must have migration 019 and the incident feature enabled. Available tools start, resume, and append events to an explicit task. Resume results show the current phase and available evidence in the conversation.
+
+Available scenarios are 5xx, failed release, repeated Pod restarts, and unclassified incidents. For the 5xx trial, configure `incidentMetricProfile` with `clusterId`, `namespace`, `service`, `errorRateQuery`, `versionComparisonQuery`, and `versionLabel`. Use trusted PromQL scoped to the declared service. Start and resume return the approved queries with the task time window. A sufficient conclusion requires references to both a valid error-rate result and a comparison with two distinct reported versions. The card shows recorded timings when available.

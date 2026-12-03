@@ -20,6 +20,8 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { DEFAULT_MAX_INSTRUCTION_BYTES, RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
 import type { ReconnectConfig } from './connection.ts'
 import { registerServerContext } from './server-context.ts'
+import type { IncidentMetricProfile } from './incident-capture.ts'
+import { registerIncidentTools } from './incident-tools.ts'
 // Side-effect type import: declaration-merges `ctx.tools` onto Context.
 import type {} from '@deepseek-ai/dsh-tools'
 
@@ -78,6 +80,9 @@ export interface StdioConfig {
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
 export interface StreamableHttpConfig {
+  /** Trusted control-plane origin for the opt-in cloud incident tools. */
+  incidentControlOrigin?: string
+  incidentMetricProfile?: IncidentMetricProfile
   /** Selects Streamable HTTP transport. */
   transport: 'streamable-http'
   /**
@@ -131,6 +136,15 @@ export const Config = z.union([
   }),
   z.object({
     transport: z.const('streamable-http'),
+    incidentControlOrigin: z.string(),
+    incidentMetricProfile: z.object({
+      clusterId: z.string().required(),
+      namespace: z.string().required(),
+      service: z.string().required(),
+      errorRateQuery: z.string().required(),
+      versionComparisonQuery: z.string().required(),
+      versionLabel: z.string().required(),
+    }),
     serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
     url: z.string().required(),
     headers: z.dict(String).default({}),
@@ -178,6 +192,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // The supervisor owns the client/transport generations, the reconnect
   // loop, and the live tool registrations; disposal stops reconnection,
   // quiesces in-flight work, and unregisters the current generation.
+  if (config.serverName === 'ack' && config.transport === 'streamable-http' && config.incidentControlOrigin) {
+    registerIncidentTools(ctx, config.incidentControlOrigin, config.incidentMetricProfile)
+  }
   const connection = startConnection(ctx, config, reconnect)
   registerServerContext(ctx, config.serverName, connection)
   let stopping: Promise<void> | undefined
