@@ -9,6 +9,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { SpanBudget, withTurnTraceState } from '@deepseek-ai/dsh-trace'
 import McpResources from '@deepseek-ai/dsh-mcp-resources'
 import { startConnection, resolveReconnectPolicy } from '../src/connection.ts'
 import type { Config } from '../src/index.ts'
@@ -21,14 +22,15 @@ const config: Config = {
   toolCallTimeoutMs: 60_000, failOnStartupError: true,
 }
 
-async function connect(server: McpServer, options?: { resources: true }): Promise<Context> {
+async function connect(server: McpServer, options?: { resources?: true; serverName?: string }): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const serving = serveStdio(() => server, { transport: serverTransport })
   mockTransport.mockReturnValue(clientTransport)
-  const connection = startConnection(ctx, config, resolveReconnectPolicy({ enabled: false }, 'fixture'))
+  const serverName = options?.serverName ?? config.serverName
+  const connection = startConnection(ctx, { ...config, serverName }, resolveReconnectPolicy({ enabled: false }, serverName))
   onTestFinished(async () => {
     await connection.dispose()
     await serving.close()
@@ -149,4 +151,21 @@ describe('modern MCP connections', () => {
     expect((await result).isError).toBe(true)
     await cancelled.promise
   })
+})
+
+
+it('calls a real ACK MCP tool with its bounded timeout and trace metadata', async () => {
+  const server = new McpServer({ name: 'ack', version: '1' })
+  server.registerTool('ack_get_workload_status', {
+    inputSchema: z.object({ remaining_ms: z.number().positive().max(10_000) }),
+  }, async ({ remaining_ms }) => ({
+    content: [{ type: 'text', text: 'bounded' }],
+    structuredContent: { schema_version: 1, status: 'success', remaining_ms },
+  }))
+  const ctx = await connect(server, { serverName: 'ack' })
+  const result = await withTurnTraceState({ budget: new SpanBudget(20) }, () => ctx.tools.execute({
+    name: 'mcp__ack__ack_get_workload_status', arguments: { remaining_ms: 60_000 },
+    callId: ToolCallId('ack-evidence'), signal: new AbortController().signal,
+  }))
+  expect(result).toMatchObject({ isError: false, content: [{ type: 'text', text: 'bounded' }] })
 })
