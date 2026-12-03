@@ -41,6 +41,10 @@ export class IncidentClient {
     return this.request('/_control/incidents', { target, releaseVersion, scenario }, signal)
   }
 
+  async profile(signal?: AbortSignal): Promise<unknown> {
+    return this.request('/_control/incidents/profile', undefined, signal)
+  }
+
   async resume(taskId: string, after = 0, signal?: AbortSignal): Promise<unknown> {
     if (!Number.isSafeInteger(after) || after < 0) throw new Error('Invalid incident event cursor')
     return this.request(`${this.taskPath(taskId)}?after=${after}`, undefined, signal)

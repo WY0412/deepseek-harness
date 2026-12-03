@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { captureIncidentDiagnosis, captureIncidentEvidence, captureIncidentMetric, captureScenarioEvidence, incidentHistory, incidentRecord, incidentTimes, type IncidentMetricProfile } from './incident-capture.ts'
+import { captureIncidentDiagnosis, captureIncidentEvidence, captureIncidentMetric, captureScenarioEvidence, incidentHistory, incidentRecord, incidentTimes, parseIncidentMetricProfile, type IncidentMetricProfile } from './incident-capture.ts'
 import { activeTurnTraceState } from '@deepseek-ai/dsh-trace'
 import { assessIncident, IncidentClient, IncidentRequestError, type IncidentScenario } from './incident.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -32,7 +32,7 @@ async function request(call: () => Promise<unknown>) {
 
 export function registerIncidentTools(ctx: Context, origin: string, profile?: IncidentMetricProfile) {
   const client = new IncidentClient(origin)
-  const active = new WeakMap<object, { taskId: string; target: unknown; scenario: unknown }>()
+  const active = new WeakMap<object, { taskId: string; target: unknown; scenario: unknown; metricProfile?: IncidentMetricProfile }>()
   const turn = new AsyncLocalStorage<{ agent: object; firstModelAt?: string }>()
   ctx.on('agent/turn', ({ agent }, next) => turn.run({ agent }, next))
   ctx.on('llm/stream', (_options, next) => {
@@ -49,7 +49,22 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
     })()
   })
 
-  function metricQueries(target: unknown) {
+  async function metricProfile(signal: AbortSignal) {
+    try {
+      return parseIncidentMetricProfile(await client.profile(signal)) ?? profile
+    } catch {
+      return profile
+    }
+  }
+
+  function profileKey(value: IncidentMetricProfile) {
+    return createHash('sha256').update(JSON.stringify([
+      value.clusterId, value.namespace, value.service, value.errorRateQuery,
+      value.versionComparisonQuery, value.versionLabel,
+    ])).digest('hex').slice(0, 24)
+  }
+
+  function metricQueries(target: unknown, profile?: IncidentMetricProfile) {
     const scope = incidentRecord(target)
     if (!profile || scope.clusterId !== profile.clusterId || scope.namespace !== profile.namespace
       || scope.service !== profile.service) return undefined
@@ -81,7 +96,7 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
     if (!selected || exec.signal.aborted) return result
     const direct = captureScenarioEvidence(selected.scenario, exec.name, exec.arguments, result, selected.target)
       ?? captureIncidentEvidence(exec.name, result, selected.target)
-      ?? (selected.scenario === 'http_5xx' ? captureIncidentMetric(exec.name, exec.arguments, result, selected.target, profile) : undefined)
+      ?? (selected.scenario === 'http_5xx' ? captureIncidentMetric(exec.name, exec.arguments, result, selected.target, selected.metricProfile) : undefined)
     const diagnosis = exec.name === 'mcp__ack__diagnose_resource' || exec.name === 'mcp__ack__get_diagnose_resource_result'
     if (!direct && !diagnosis) return result
     try {
@@ -95,7 +110,10 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
       const current = incidentRecord(snapshot.task)
       if (typeof current.revision !== 'number' || current.phase === 'finished') return result
       const eventId = randomUUID()
-      const reference = `${evidence.kind}:${eventId}`
+      const metric = selected.metricProfile
+      const key = metric && (evidence.kind === 'error_rate' || evidence.kind === 'version_comparison')
+        ? `${profileKey(metric)}:` : ''
+      const reference = `${evidence.kind}:${key}${eventId}`
       const traceId = activeTurnTraceState()?.rootSpan?.spanContext().traceId
       const event = { kind: 'evidence' as const, reference, outcome: evidence.status, ...(traceId === undefined ? {} : { traceId }),
         ...('diagnosisId' in evidence && typeof evidence.diagnosisId === 'string' ? { diagnosisId: evidence.diagnosisId } : {}), elapsedMs }
@@ -132,8 +150,9 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
       const result = await request(() => client.create(target, 'req031-v1', exec.signal, scenario))
       const taskId = incidentRecord(result).taskId
       if (exec.agent && typeof taskId === 'string') {
-        active.set(exec.agent, { taskId, target, scenario })
-        return { taskId, scenario, metricQueries: scenario === 'http_5xx' ? metricQueries(target) ?? null : null }
+        const profile = scenario === 'http_5xx' ? await metricProfile(exec.signal) : undefined
+        active.set(exec.agent, { taskId, target, scenario, ...(profile ? { metricProfile: profile } : {}) })
+        return { taskId, scenario, metricQueries: metricQueries(target, profile) ?? null }
       }
       return result
     },
@@ -150,13 +169,15 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
       const { taskId, after } = args as { taskId: string; after?: number }
       const result = await request(() => client.resume(taskId, after, exec.signal))
       const task = incidentRecord(incidentRecord(result).task)
+      const profile = task.scenario === 'http_5xx' && task.phase !== 'finished' ? await metricProfile(exec.signal) : undefined
       if (exec.agent && task.taskId === taskId && task.phase !== 'finished') {
-        active.set(exec.agent, { taskId, target: task.target, scenario: task.scenario })
+        active.set(exec.agent, { taskId, target: task.target, scenario: task.scenario,
+          ...(profile ? { metricProfile: profile } : {}) })
       }
       const snapshot = incidentRecord(result)
       if ((after ?? 0) === 0 && Array.isArray(snapshot.events)) {
         return { ...snapshot, timings: incidentTimes(task, snapshot.events.map(incidentRecord)),
-          metricQueries: task.scenario === 'http_5xx' ? metricQueries(task.target) ?? null : null }
+          metricQueries: metricQueries(task.target, profile) ?? null }
       }
       return result
     },
@@ -203,7 +224,13 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
           }
           if (event.outcome === 'sufficient') {
             const relevant = saved.filter(item => typeof item.reference === 'string' && event.evidenceRefs.includes(item.reference))
-            const assessment = assessIncident(history.task.scenario ?? 'http_5xx', relevant)
+            const selected = exec.agent && active.get(exec.agent)
+            const metrics = selected?.taskId === taskId ? selected.metricProfile : undefined
+            const key = metrics ? profileKey(metrics) : undefined
+            const verified = history.task.scenario === 'http_5xx' && key
+              ? relevant.filter(item => typeof item.reference === 'string' && item.reference.split(':')[1] === key)
+              : relevant
+            const assessment = assessIncident(history.task.scenario ?? 'http_5xx', verified)
             if (assessment.outcome !== 'sufficient') {
               return { status: 'insufficient_evidence', ...assessment,
                 message: '尚缺少当前场景所需的证据。' }
