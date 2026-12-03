@@ -34,7 +34,7 @@ export interface ToolBridgeOptions {
   toolCallTimeoutMs: number
   /** Optional tracing runtime owned by the process-level trace plugin. */
   traceRuntime?: TraceRuntime
-  ackPhaseDeadline?: (execution: ToolExecution) => number
+  ackPhaseDeadline?: () => number
 }
 
 /** State for one sync generation: the current set of disposers keyed by public name. */
@@ -152,7 +152,7 @@ export async function syncTools(
           return send(args, execution.signal, opts.toolCallTimeoutMs)
         }
         return runAckEvidence(tool.name, args, execution.signal,
-          opts.ackPhaseDeadline?.(execution) ?? performance.now() + 25_000, opts.toolCallTimeoutMs, send)
+          opts.ackPhaseDeadline?.() ?? performance.now() + 25_000, opts.toolCallTimeoutMs, send)
       },
     }))
   }

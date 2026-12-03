@@ -1,10 +1,21 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Context } from '@deepseek-ai/cordis'
 
 const TOOLS = new Set(['ack_get_workload_status', 'ack_list_workload_events', 'ack_read_pod_logs'])
 const RETRY_CODES = new Set(['BUSY', 'RATE_LIMITED', 'DEADLINE_EXCEEDED', 'UPSTREAM_ERROR'])
 
 export function isAckEvidence(serverName: string, toolName: string): boolean {
   return serverName === 'ack' && TOOLS.has(toolName)
+}
+
+export function ackPhaseDeadline(ctx: Context): () => number {
+  const phases = new AsyncLocalStorage<{ deadline?: number }>()
+  ctx.on('agent/turn', (_turn, next) => phases.run({}, next))
+  return () => {
+    const phase = phases.getStore()
+    return phase === undefined ? performance.now() + 25_000 : phase.deadline ??= performance.now() + 25_000
+  }
 }
 
 interface EvidenceResult {
@@ -51,29 +62,31 @@ export async function runAckEvidence<T extends EvidenceResult>(
 ): Promise<T | ReturnType<typeof clientFailure>> {
   const deadline = Math.min(phaseDeadline, performance.now() + Math.min(10_000, configuredTimeout))
   const target = tool === 'ack_get_workload_status' ? args : { ...args, window_end: new Date().toISOString() }
-  let last: T | undefined
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (signal.aborted) return clientFailure('CANCELLED')
-    const timeout = Math.floor(deadline - performance.now())
-    if (timeout <= 0) return last ?? clientFailure('DEADLINE_EXCEEDED')
+  async function attempt(timeout: number): Promise<T | ReturnType<typeof clientFailure>> {
     const attemptSignal = AbortSignal.any([signal, AbortSignal.timeout(timeout)])
     try {
-      last = await send({ ...target, remaining_ms: timeout }, attemptSignal, timeout)
+      return await send({ ...target, remaining_ms: timeout }, attemptSignal, timeout)
     } catch {
       if (signal.aborted) return clientFailure('CANCELLED')
       return clientFailure(attemptSignal.aborted ? 'DEADLINE_EXCEEDED' : 'MCP_TRANSPORT')
     }
-    const outcome = evidenceContent(last)
-    if (attempt === 1 || outcome?.status !== 'failed' || outcome.retryable !== true
-      || typeof outcome.error_code !== 'string' || !RETRY_CODES.has(outcome.error_code)) return last
-    const retryAfter = typeof outcome.retry_after_ms === 'number' ? outcome.retry_after_ms : 0
-    const wait = Math.max(500, retryAfter)
-    if (deadline - performance.now() <= wait) return last
-    try {
-      await pause(wait, signal)
-    } catch {
-      return clientFailure('CANCELLED')
-    }
   }
-  return last ?? clientFailure('DEADLINE_EXCEEDED')
+  if (signal.aborted) return clientFailure('CANCELLED')
+  const initial = Math.floor(deadline - performance.now())
+  if (initial <= 0) return clientFailure('DEADLINE_EXCEEDED')
+  const result = await attempt(initial)
+  const outcome = evidenceContent(result)
+  if (outcome?.status !== 'failed' || outcome.retryable !== true
+    || typeof outcome.error_code !== 'string' || !RETRY_CODES.has(outcome.error_code)) return result
+  const retryAfter = typeof outcome.retry_after_ms === 'number' ? outcome.retry_after_ms : 0
+  const wait = Math.max(500, retryAfter)
+  if (deadline - performance.now() <= wait) return result
+  try {
+    await pause(wait, signal)
+  } catch {
+    return clientFailure('CANCELLED')
+  }
+  if (signal.aborted) return clientFailure('CANCELLED')
+  const retryTimeout = Math.floor(deadline - performance.now())
+  return retryTimeout > 0 ? attempt(retryTimeout) : result
 }
