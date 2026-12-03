@@ -1219,7 +1219,7 @@ describe('tool execution — non-object args fallback', () => {
   })
 })
 
-it.each([true, false])('applies the ACK transport deadline with configured turn budget=%s', async withBudget => {
+it.each([true, false])('applies the ACK transport deadline with configured turn budget=%s', async (withBudget) => {
   const ctx = await mountRegistry()
   try {
     const client = createMockClient(
@@ -1231,13 +1231,12 @@ it.each([true, false])('applies the ACK transport deadline with configured turn 
     const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('ack1'),
       name: 'mcp__ack__ack_get_workload_status', arguments: { namespace: 'dsh' } })
     expect(result.isError).toBe(false)
-    expect(client.callTool).toHaveBeenCalledWith(
-      { name: 'ack_get_workload_status', arguments: { namespace: 'dsh', remaining_ms: expect.any(Number) } },
-      expect.objectContaining({ timeout: expect.any(Number) }),
-    )
-    expect(Number(client.callTool.mock.calls[0]?.[0]?.arguments &&
-      (client.callTool.mock.calls[0]?.[0]?.arguments as { remaining_ms: number }).remaining_ms))
-      .toBeLessThanOrEqual(withBudget ? 1_000 : 10_000)
+    const [request, options] = client.callTool.mock.calls[0] ?? []
+    expect(request).toMatchObject({ name: 'ack_get_workload_status', arguments: { namespace: 'dsh' } })
+    const sent = request?.arguments as { remaining_ms?: number } | undefined
+    expect(sent?.remaining_ms).toBeGreaterThan(0)
+    expect(sent?.remaining_ms).toBeLessThanOrEqual(withBudget ? 1_000 : 10_000)
+    expect(options).toMatchObject({ timeout: sent?.remaining_ms })
   } finally {
     await ctx.fiber.dispose()
   }

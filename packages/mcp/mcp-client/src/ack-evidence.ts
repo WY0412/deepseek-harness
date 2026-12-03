@@ -37,14 +37,14 @@ function evidenceContent(result: EvidenceResult): Record<string, unknown> | unde
   const structured = result.structuredContent
   if (typeof structured === 'object' && structured !== null
     && 'schema_version' in structured && structured.schema_version === 1) {
-    return structured as Record<string, unknown>
+    return structured
   }
   const block = result.content[0]
   if (typeof block !== 'object' || block === null || !('text' in block) || typeof block.text !== 'string') return
   try {
     const value: unknown = JSON.parse(block.text)
     if (typeof value === 'object' && value !== null && 'schema_version' in value && value.schema_version === 1) {
-      return value as Record<string, unknown>
+      return value
     }
   } catch {
     return
@@ -83,10 +83,10 @@ export async function runAckEvidence<T extends EvidenceResult>(
   if (deadline - performance.now() <= wait) return result
   try {
     await pause(wait, signal)
+    signal.throwIfAborted()
   } catch {
     return clientFailure('CANCELLED')
   }
-  if (signal.aborted) return clientFailure('CANCELLED')
   const retryTimeout = Math.floor(deadline - performance.now())
   return retryTimeout > 0 ? attempt(retryTimeout) : result
 }

@@ -5,7 +5,7 @@ describe('ACK evidence', () => {
   it('retries a transient failure once within the same window', async () => {
     const calls: Record<string, unknown>[] = []
     const result = await runAckEvidence('ack_list_workload_events', {}, new AbortController().signal,
-      performance.now() + 25_000, 60_000, async args => {
+      performance.now() + 25_000, 60_000, async (args) => {
         calls.push(args)
         return { content: [], structuredContent: { schema_version: 1,
           status: calls.length === 1 ? 'failed' : 'success', retryable: true, error_code: 'BUSY' } }
@@ -63,7 +63,7 @@ it.each([
   failure({ error_code: 429 }),
   failure({ error_code: 'FORBIDDEN' }),
   failure({ retry_after_ms: 11_000 }),
-])('keeps the original result when no valid retry is permitted', async response => {
+])('keeps the original result when no valid retry is permitted', async (response) => {
   let calls = 0
   const result = await runAckEvidence('ack_read_pod_logs', {}, new AbortController().signal,
     performance.now() + 25_000, 60_000, async () => { calls += 1; return response })
@@ -79,7 +79,7 @@ it('handles the v1 result inside a text block and retries once', async () => {
   expect(calls).toBe(2)
 })
 
-it.each(['preflight', 'transport', 'backoff', 'after-backoff'])('honors cancellation at %s', async stage => {
+it.each(['preflight', 'transport', 'backoff', 'after-backoff'])('honors cancellation at %s', async (stage) => {
   const controller = new AbortController()
   if (stage === 'preflight') controller.abort()
   const result = await runAckEvidence('ack_read_pod_logs', {}, controller.signal,
@@ -104,10 +104,10 @@ it('returns the first result when backoff drains the budget', async () => {
   expect(result).toBe(response)
 })
 
-it.each([true, false])('classifies transport failure with timeout=%s', async timeout => {
+it.each([true, false])('classifies transport failure with timeout=%s', async (timeout) => {
   const result = await runAckEvidence('ack_read_pod_logs', {}, new AbortController().signal,
     performance.now() + 25_000, 25, async (_args, signal) => {
-      if (timeout) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+      if (timeout) await new Promise((resolve) => { signal.addEventListener('abort', resolve, { once: true }) })
       throw new Error('transport failure')
     })
   expect(result.structuredContent?.error_code).toBe(timeout ? 'DEADLINE_EXCEEDED' : 'MCP_TRANSPORT')
