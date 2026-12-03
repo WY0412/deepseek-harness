@@ -78,3 +78,5 @@ The layer adds no request content directly; the MCP client owns cache effects fr
 None.
 
 </details>
+
+The deployed bundle also points incident tasks at the in-cluster DSH Control service. The control-plane incident switch and migration must be ready before using the task tools. A service-specific 5xx metric profile may be supplied separately.
