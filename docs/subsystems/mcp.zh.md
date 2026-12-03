@@ -137,3 +137,7 @@ register(server: string, provider: McpResourceProvider): () => void
 
 Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resources/src/index.ts)
 <!-- END GENERATED cordis-surface -->
+
+## ACK 取证预算
+
+云端 `ack` 连接的工作负载状态、事件和 Pod 日志工具，从该轮首次取证起共享 25 秒预算。单次逻辑调用最多 10 秒，包含最多一次明确允许的重试。事件和日志在重试时沿用首次查询窗口。部分或截断结果保留给 Agent。其他 MCP 工具沿用配置中的超时。

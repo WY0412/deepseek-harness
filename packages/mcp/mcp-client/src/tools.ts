@@ -24,6 +24,7 @@ import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { callMcpWithTrace, type TraceRuntime } from '@deepseek-ai/dsh-trace'
+import { isAckEvidence, runAckEvidence } from './ack-evidence.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -33,6 +34,7 @@ export interface ToolBridgeOptions {
   toolCallTimeoutMs: number
   /** Optional tracing runtime owned by the process-level trace plugin. */
   traceRuntime?: TraceRuntime
+  ackPhaseDeadline?: (execution: ToolExecution) => number
 }
 
 /** State for one sync generation: the current set of disposers keyed by public name. */
@@ -138,13 +140,20 @@ export async function syncTools(
       inputSchema: tool.inputSchema,
       outputSchema: tool.outputSchema,
       taskRequired: tool.execution?.taskSupport === 'required',
-      call: (args, execution) => callMcpWithTrace(opts.traceRuntime, {
-        serverName: opts.serverName,
-        toolName: tool.name,
-      }, meta => client.callTool(
-        { name: tool.name, arguments: args, ...Object.keys(meta).length === 0 ? {} : { _meta: meta } },
-        { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: tool },
-      )),
+      call: (args, execution) => {
+        const send = (input: Record<string, unknown>, signal: AbortSignal, timeout: number) => callMcpWithTrace(
+          opts.traceRuntime, { serverName: opts.serverName, toolName: tool.name },
+          meta => client.callTool(
+            { name: tool.name, arguments: input, ...Object.keys(meta).length === 0 ? {} : { _meta: meta } },
+            { signal, timeout, toolDefinition: tool },
+          ),
+        )
+        if (!isAckEvidence(opts.serverName, tool.name)) {
+          return send(args, execution.signal, opts.toolCallTimeoutMs)
+        }
+        return runAckEvidence(tool.name, args, execution.signal,
+          opts.ackPhaseDeadline?.(execution) ?? performance.now() + 25_000, opts.toolCallTimeoutMs, send)
+      },
     }))
   }
 

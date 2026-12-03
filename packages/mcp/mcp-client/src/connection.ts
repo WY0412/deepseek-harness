@@ -127,7 +127,24 @@ export interface ConnectionHandle extends ServerContext {
 export function startConnection(ctx: Context, config: Config, policy: ResolvedReconnectPolicy): ConnectionHandle {
   const label = `mcp-client(${config.serverName})`
   const incompleteDisposalMessage = `${label}: transport closure could not be confirmed during disposal — server shutdown may be incomplete`
+  const ackTurns = new WeakMap<object, { deadline?: number }>()
+  if (config.serverName === 'ack') {
+    ctx.on('agent/turn', async ({ agent }, next) => {
+      const turn = {}
+      ackTurns.set(agent, turn)
+      try {
+        return await next()
+      } finally {
+        if (ackTurns.get(agent) === turn) ackTurns.delete(agent)
+      }
+    })
+  }
+
   const opts: ToolBridgeOptions = {
+    ackPhaseDeadline(execution) {
+      const turn = execution.agent === undefined ? undefined : ackTurns.get(execution.agent)
+      return turn ? turn.deadline ??= performance.now() + 25_000 : performance.now() + 25_000
+    },
     registrationFailure: 'contain',
     serverName: config.serverName,
     toolCallTimeoutMs: config.toolCallTimeoutMs,
