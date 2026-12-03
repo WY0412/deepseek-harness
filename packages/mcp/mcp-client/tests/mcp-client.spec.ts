@@ -1218,3 +1218,26 @@ describe('tool execution — non-object args fallback', () => {
     )
   })
 })
+
+it.each([true, false])('applies the ACK transport deadline with configured turn budget=%s', async (withBudget) => {
+  const ctx = await mountRegistry()
+  try {
+    const client = createMockClient(
+      [{ name: 'ack_get_workload_status', inputSchema: { type: 'object' } }],
+      { content: [{ type: 'text', text: 'evidence' }], structuredContent: { schema_version: 1, status: 'success' } },
+    )
+    await syncTools(client as never, ctx, { ...defaultOpts, serverName: 'ack',
+      ...(withBudget ? { ackPhaseDeadline: () => performance.now() + 1_000 } : {}) }, new Map())
+    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('ack1'),
+      name: 'mcp__ack__ack_get_workload_status', arguments: { namespace: 'dsh' } })
+    expect(result.isError).toBe(false)
+    const [request, options] = client.callTool.mock.calls[0] ?? []
+    expect(request).toMatchObject({ name: 'ack_get_workload_status', arguments: { namespace: 'dsh' } })
+    const sent = request?.arguments as { remaining_ms?: number } | undefined
+    expect(sent?.remaining_ms).toBeGreaterThan(0)
+    expect(sent?.remaining_ms).toBeLessThanOrEqual(withBudget ? 1_000 : 10_000)
+    expect(options).toMatchObject({ timeout: sent?.remaining_ms })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})

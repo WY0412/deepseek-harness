@@ -137,3 +137,7 @@ register(server: string, provider: McpResourceProvider): () => void
 
 Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resources/src/index.ts)
 <!-- END GENERATED cordis-surface -->
+
+## ACK evidence limits
+
+For the cloud `ack` connection, the workload status, event, and Pod log tools share a 25-second collection budget starting with the first evidence call in a turn. Each logical call has up to 10 seconds, including at most one explicitly permitted retry. Event and log retries reuse the initial time window. Partial or truncated evidence is retained for the agent. Other MCP tools keep their configured timeout.
