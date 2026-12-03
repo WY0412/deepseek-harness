@@ -33,6 +33,14 @@ export interface IncidentMetricProfile {
   versionLabel: string
 }
 
+export function parseIncidentMetricProfile(response: unknown): IncidentMetricProfile | undefined {
+  const value = incidentRecord(incidentRecord(response).profile)
+  const { clusterId, namespace, service, errorRateQuery, versionComparisonQuery, versionLabel } = value
+  if (typeof clusterId !== 'string' || typeof namespace !== 'string' || typeof service !== 'string'
+    || typeof errorRateQuery !== 'string' || typeof versionComparisonQuery !== 'string' || typeof versionLabel !== 'string') return
+  return { clusterId, namespace, service, errorRateQuery, versionComparisonQuery, versionLabel }
+}
+
 export function captureIncidentMetric(
   name: string, args: unknown, result: unknown, target: unknown, profile: IncidentMetricProfile | undefined,
 ) {
