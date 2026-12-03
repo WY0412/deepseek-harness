@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import type { ToolCallOwnerProps } from '../src/client/contract/slots.ts'
+import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
+import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { IncidentTaskCard } from '../src/client/tool/toolviews/IncidentTaskCard.tsx'
 
 afterEach(cleanup)
 
-function settled(value: unknown): ToolCallOwnerProps['block'] {
-  return { kind: 'tool-result', content: [{ type: 'text', text: JSON.stringify(value) }] } as ToolCallOwnerProps['block']
+function settled(value: unknown): ToolResultNode {
+  return {
+    kind: 'tool-result', seq: 2, time: 2_000, callId: 'incident-1',
+    name: 'dsh_incident_resume', args: PartialArguments.EMPTY, call: null, callTime: 1_000,
+    content: [{ type: 'text', text: JSON.stringify(value) }],
+    isError: false, meta: undefined, subCalls: [],
+  }
 }
 
 it('shows the waiting phase and keeps existing evidence available', () => {
