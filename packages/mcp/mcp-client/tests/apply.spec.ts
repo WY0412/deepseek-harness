@@ -119,6 +119,19 @@ describe('mcp-client plugin module exports', () => {
     expect(resolved.serverName).toBe('github-prod_1')
   })
 
+  it('accepts the default ACK bundle without an image-level incident metric profile', () => {
+    const resolved = ConfigSchema({
+      transport: 'streamable-http',
+      serverName: 'ack',
+      url: 'http://dsh-ack-mcp.dsh.svc:8000/mcp',
+      incidentControlOrigin: 'http://dsh-control.dsh.svc',
+      toolCallTimeoutMs: 60_000,
+      failOnStartupError: false,
+    })
+    expect(resolved).toMatchObject({ serverName: 'ack', incidentControlOrigin: 'http://dsh-control.dsh.svc' })
+    expect(resolved).not.toHaveProperty('incidentMetricProfile')
+  })
+
   it('Config schema materializes reconnect defaults and merges partial overrides', () => {
     const omitted = ConfigSchema({
       transport: 'stdio',
