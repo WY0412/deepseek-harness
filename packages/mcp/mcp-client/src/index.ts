@@ -82,7 +82,7 @@ export interface StdioConfig {
 export interface StreamableHttpConfig {
   /** Trusted control-plane origin for the opt-in cloud incident tools. */
   incidentControlOrigin?: string
-  incidentMetricProfile?: IncidentMetricProfile
+  incidentMetricProfile?: IncidentMetricProfile | null
   /** Selects Streamable HTTP transport. */
   transport: 'streamable-http'
   /**
@@ -137,14 +137,15 @@ export const Config = z.union([
   z.object({
     transport: z.const('streamable-http'),
     incidentControlOrigin: z.string(),
-    incidentMetricProfile: z.object({
+    // Object schemas default to {}, which would validate missing fields on startup.
+    incidentMetricProfile: z.union([z.object({
       clusterId: z.string().required(),
       namespace: z.string().required(),
       service: z.string().required(),
       errorRateQuery: z.string().required(),
       versionComparisonQuery: z.string().required(),
       versionLabel: z.string().required(),
-    }),
+    }), z.const(null)]),
     serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
     url: z.string().required(),
     headers: z.dict(String).default({}),
@@ -193,7 +194,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // loop, and the live tool registrations; disposal stops reconnection,
   // quiesces in-flight work, and unregisters the current generation.
   if (config.serverName === 'ack' && config.transport === 'streamable-http' && config.incidentControlOrigin) {
-    registerIncidentTools(ctx, config.incidentControlOrigin, config.incidentMetricProfile)
+    registerIncidentTools(ctx, config.incidentControlOrigin, config.incidentMetricProfile ?? undefined)
   }
   const connection = startConnection(ctx, config, reconnect)
   registerServerContext(ctx, config.serverName, connection)
