@@ -1,3 +1,4 @@
+import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useState, type FormEvent } from 'react'
 import css from './IncidentWorkspace.module.css'
 
@@ -47,6 +48,30 @@ function Scope({ target, scenario }: { target: Target; scenario: Scenario }) {
     <div><dt>目标时间窗 · {target.sources?.window === 'default' ? '系统默认 · 最近 30 分钟' : target.sources?.window === 'user' ? '用户指定' : '来源未记录'}</dt><dd>{date(target.windowStart)} → {date(target.windowEnd)}</dd></div>
     {target.expectedRevision && <div><dt>版本 · 用户指定</dt><dd>{target.expectedRevision}</dd></div>}
   </dl></>
+}
+
+const statusOptions = [
+  { id: '', label: '全部状态' }, { id: 'open', label: '待确认与进行中' }, { id: 'finished', label: '已结案' },
+]
+const scenarioOptions = [
+  { id: '', label: '全部场景' },
+  ...Object.entries(scenarios).map(([id, item]) => ({ id, label: item.label })),
+]
+
+function HistoryFilter({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: readonly { id: string; label: string }[]
+  onChange(value: string): void
+}) {
+  const [open, setOpen] = useState(false)
+  const current = options.find(option => option.id === value)?.label
+  return <Menu open={open} items={options} selectedId={value} align="end" portal autoFocus
+    onClose={() => setOpen(false)} onSelect={id => { onChange(id); setOpen(false) }}
+    anchor={<button type="button" className={css.filterTrigger} aria-label={`${label} · ${current}`}
+      aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {current}<IconChevronDownOutlineRegular size={14} aria-hidden="true" />
+    </button>} />
 }
 
 export function IncidentWorkspace({ request, onResume }: { request: IncidentRequest; onResume(taskId: string, pending?: boolean): void }) {
@@ -211,12 +236,8 @@ export function IncidentWorkspace({ request, onResume }: { request: IncidentRequ
         </li>)}</ol> : <p className={css.muted}>暂无事件</p>}
       </section> : <section className={css.surface}>
         <div className={css.sectionHead}><h2>任务历史</h2><div className={css.filters}>
-          <select aria-label="任务状态" value={status} onChange={event => setStatus(event.target.value)}>
-            <option value="">全部状态</option><option value="open">待确认与进行中</option><option value="finished">已结案</option>
-          </select>
-          <select aria-label="排障场景" value={filter} onChange={event => setFilter(event.target.value)}>
-            <option value="">全部场景</option>{Object.entries(scenarios).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-          </select>
+          <HistoryFilter label="任务状态" value={status} options={statusOptions} onChange={setStatus} />
+          <HistoryFilter label="排障场景" value={filter} options={scenarioOptions} onChange={setFilter} />
           <button className={css.ghost} onClick={() => refresh(value => value + 1)}>刷新</button>
         </div></div>
         {loading ? <p className={css.empty} role="status">正在读取任务…</p>

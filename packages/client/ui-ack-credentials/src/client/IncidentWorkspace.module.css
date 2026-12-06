@@ -7,10 +7,13 @@
 .surface{padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:16px}
 .sectionHead{margin-bottom:18px;align-items:flex-start}
 .sectionHead h2{font-size:19px;line-height:1.35;margin:0 0 4px}
-.primary,.ghost,.scenario,.row,.filters select{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:10px}
-.primary,.ghost,.filters select{padding:8px 13px;white-space:nowrap}
+.primary,.ghost,.scenario,.row,.filterTrigger{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:10px}
+.primary,.ghost,.filterTrigger{padding:8px 13px;white-space:nowrap}
 .primary{background:#b2ceff;color:#142747;font-weight:680;border-color:transparent}
-.ghost,.filters select{background:transparent;color:var(--text)}
+.ghost,.filterTrigger{background:transparent;color:var(--text)}
+.filterTrigger{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;min-width:116px}
+.filterTrigger svg{color:var(--muted);flex:none}
+.filterTrigger:hover,.filterTrigger[aria-expanded=true]{background:#8a9bba18;border-color:var(--muted)}
 .primary:disabled,.ghost:disabled{opacity:.45;cursor:default}
 .scenarios{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:22px}
 .scenario{text-align:left;display:grid;gap:6px;background:var(--canvas);color:var(--text);padding:13px}
@@ -37,4 +40,4 @@
 .error{background:#c4564420;color:var(--text);border:1px solid #c45644;padding:8px 12px;border-radius:9px}
 .workspace button:focus-visible,.workspace input:focus-visible,.workspace textarea:focus-visible,.workspace select:focus-visible{outline:2px solid #80adff;outline-offset:2px}
 @media(max-width:740px){.content{padding:22px 14px 38px}.surface{padding:14px}.scenarios{grid-template-columns:repeat(2,minmax(0,1fr))}.sectionHead{flex-wrap:wrap}.filters{flex-wrap:wrap;justify-content:flex-start}.row{grid-template-columns:34px minmax(0,1fr) auto 10px}.row time{display:none}}
-@media(max-width:460px){.header h1{font-size:25px}.header p{font-size:12px}.form,.scope{grid-template-columns:1fr}.header{align-items:flex-start}.filters{gap:5px}.filters select{padding:6px}.scenarios{gap:6px}}
+@media(max-width:460px){.header h1{font-size:25px}.header p{font-size:12px}.form,.scope{grid-template-columns:1fr}.header{align-items:flex-start}.filters{gap:5px}.filterTrigger{min-width:0;padding:8px}.scenarios{gap:6px}}
