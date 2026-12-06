@@ -140,7 +140,15 @@ jobs:
           test "$platform" = linux/amd64
           test "$(jq -er .nodeBaseDigest "$baseline")" = "$DSH_NODE_BASE_DIGEST"
           [[ "$image" =~ ^${IMAGE}@sha256:[a-f0-9]{64}$ ]]
-          docker pull --platform "$platform" "$image"
+          for attempt in 1 2 3 4; do
+            if docker pull --platform "$platform" "$image"; then
+              break
+            fi
+            if [[ "$attempt" == 4 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "$platform"
           container="$(docker create --platform "$platform" "$image")"
           trap 'docker rm "$container" >/dev/null' EXIT
