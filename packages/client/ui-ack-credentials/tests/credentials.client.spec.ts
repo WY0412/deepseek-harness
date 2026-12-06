@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { apply as hostApply } from '../src/index.ts'
-import { apply } from '../src/client/index.ts'
+import { Inject } from '@deepseek-ai/cordis'
+import { apply, inject } from '../src/client/index.ts'
 import {
   ACK_BUNDLE,
   cloudBody,
@@ -13,6 +14,10 @@ import {
   readControlOrigin,
   saveMessage,
 } from '../src/client/credentials.ts'
+
+it('declares actual browser services to the Cordis loader', () => {
+  expect(Object.keys(Inject.resolve(inject)).sort()).toEqual(['slots', 'uiWorkspace'])
+})
 
 it('reads only an https control origin and builds the two form bodies', () => {
   expect(readControlOrigin(undefined)).toBeNull()

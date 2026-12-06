@@ -10,7 +10,7 @@ import { ACK_BUNDLE, readControlOrigin, readJson } from './credentials.ts'
 import { CredentialForm } from './CredentialForm.tsx'
 import { IncidentWorkspace, type IncidentRequest } from './IncidentWorkspace.tsx'
 
-export const inject = { required: ['slots'], optional: ['uiWorkspace'] }
+export const inject = ['slots', 'uiWorkspace']
 const PANEL = 'ops-incidents' as MainPanelId
 
 function IncidentIcon({ size }: { size: number }) {
@@ -47,7 +47,7 @@ export function apply(ctx: Context): void {
     inject: () => ({
       request,
       onResume: (taskId: string, pending?: boolean) => {
-        ctx.uiWorkspace?.startSession(undefined, {
+        ctx.uiWorkspace.startSession(undefined, {
           prompt: pending
             ? `请调用 dsh_incident_resume 读取待确认的运维任务 ${taskId}，帮我确认集群、命名空间、具体对象和时间窗。可以列出有权访问的 ACK 集群，目标确认前先不要取证。`
             : `请调用 dsh_incident_resume 续办运维任务 ${taskId}。沿用已确认的目标与时间窗，继续补齐缺失证据。`,
