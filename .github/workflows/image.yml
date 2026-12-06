@@ -55,6 +55,12 @@ jobs:
       - name: Build
         run: pnpm run build:official
 
+      - name: Verify web plugin startup contracts
+        run: >-
+          pnpm exec vitest run
+          packages/client/web/tests/boot-client.client.spec.ts
+          packages/client/ui-ack-credentials/tests/credentials.client.spec.ts
+
       - name: Pack
         run: |
           pnpm run release:pack --family dsh --out dist/npm --concurrency 8
