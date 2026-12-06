@@ -61,7 +61,11 @@ it('registers the ACK plugin slot only when the control origin meta exists', () 
   })
   try {
     apply(ctx as never)
-    expect(registered).toEqual([{ name: 'plugins.bundle.config', key: ACK_BUNDLE }])
+    expect(registered).toEqual([
+      { name: 'plugins.bundle.config', key: ACK_BUNDLE },
+      expect.objectContaining({ name: 'sidebar.panellist', id: 'ops-incidents' }),
+      expect.objectContaining({ name: 'main', key: 'ops-incidents' }),
+    ])
   } finally {
     vi.unstubAllGlobals()
   }

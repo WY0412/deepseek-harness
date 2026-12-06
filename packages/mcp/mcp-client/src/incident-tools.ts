@@ -12,8 +12,13 @@ const output: ToolDefinition['output'] = {
 }
 
 const string = { type: 'string' } as const
-const identifier = { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } as const
+const identifier = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' } as const
 const revision = { type: 'integer', minimum: 0 } as const
+const metricConfig = {
+  type: 'object', additionalProperties: false,
+  properties: { errorRateQuery: string, versionComparisonQuery: string, versionLabel: string },
+  required: ['errorRateQuery', 'versionComparisonQuery', 'versionLabel'],
+} as const
 
 async function request(call: () => Promise<unknown>) {
   try {
@@ -88,6 +93,40 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
     }, signal)
   }
 
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const selected = exec.agent && active.get(exec.agent)
+    if (!selected || !exec.name.startsWith('mcp__ack__') || exec.name === 'mcp__ack__list_clusters') return next()
+    const scope = incidentRecord(selected.target)
+    if (scope.pending === true) {
+      return { kind: 'deny', reason: '任务目标待确认。请在运维任务页确认集群、命名空间、对象和时间窗后再续办。' }
+    }
+    const input = incidentRecord(exec.arguments)
+    if ((typeof input.cluster_id === 'string' && input.cluster_id !== scope.clusterId)
+      || (typeof input.namespace === 'string' && input.namespace !== scope.namespace)) {
+      return { kind: 'deny', reason: '本次查询超出已确认的集群或命名空间。' }
+    }
+    const nested = incidentRecord(input.object)
+    const object = input.name ?? input.pod ?? input.workload ?? nested.name
+    if (typeof nested.namespace === 'string' && nested.namespace !== scope.namespace) {
+      return { kind: 'deny', reason: '本次查询的对象命名空间与已确认的范围不符。' }
+    }
+    if (exec.name === 'mcp__ack__ack_list_workload_events' || exec.name === 'mcp__ack__ack_read_pod_logs') {
+      const until = Date.parse(String(scope.windowEnd))
+      const from = Date.parse(String(scope.windowStart))
+      const end = Date.parse(String(input.window_end ?? scope.windowEnd))
+      const seconds = input.lookback_seconds
+      if (typeof input.window_end !== 'string' || typeof seconds !== 'number'
+        || !Number.isFinite(end) || end > until || end - seconds * 1000 < from) {
+        return { kind: 'deny', reason: '请显式填写 window_end 和 lookback_seconds，查询须落在已确认的任务时间窗内。' }
+      }
+    }
+    if ((selected.scenario === 'pod_restart' || selected.scenario === 'release_failed')
+      && typeof object === 'string' && object !== scope.service) {
+      return { kind: 'deny', reason: '本次查询的对象与任务已确认的对象不符。' }
+    }
+    return next()
+  })
+
   ctx.on('tools/execute', async (exec, next) => {
     const selected = exec.agent && active.get(exec.agent)
     const started = performance.now()
@@ -140,17 +179,19 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
       type: 'object', additionalProperties: false,
       properties: {
         scenario: { type: 'string', enum: ['http_5xx', 'release_failed', 'pod_restart', 'unclassified'] },
-        clusterId: string, namespace: string, service: string, windowStart: string, windowEnd: string, expectedRevision: string,
+        clusterId: string, namespace: string, service: string, windowStart: string, windowEnd: string, expectedRevision: string, metrics: metricConfig,
       },
       required: ['clusterId', 'namespace', 'service', 'windowStart', 'windowEnd'],
     },
     output,
     async execute(args, exec) {
-      const { scenario = 'http_5xx', ...target } = args as Parameters<IncidentClient['create']>[0] & { scenario?: IncidentScenario }
+      const { scenario = 'http_5xx', metrics, ...target } = args as Parameters<IncidentClient['create']>[0]
+        & { scenario?: IncidentScenario; metrics?: object }
       const result = await request(() => client.create(target, 'req031-v1', exec.signal, scenario))
       const taskId = incidentRecord(result).taskId
       if (exec.agent && typeof taskId === 'string') {
-        const profile = scenario === 'http_5xx' ? await metricProfile(exec.signal) : undefined
+        const supplied = metrics && parseIncidentMetricProfile({ profile: { ...metrics, ...target } })
+        const profile = scenario === 'http_5xx' ? supplied ?? await metricProfile(exec.signal) : undefined
         active.set(exec.agent, { taskId, target, scenario, ...(profile ? { metricProfile: profile } : {}) })
         return { taskId, scenario, metricQueries: metricQueries(target, profile) ?? null }
       }
@@ -159,17 +200,22 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
   })
   ctx.tools.register({
     name: 'dsh_incident_resume',
-    description: 'Read the requested incident task and its evidence events. Use the last revision as the next cursor to page older task history.',
+    description: 'Read the incident and its events using its exact taskId. Respect its confirmed scope. For 5xx, supply service-scoped metrics here if the user provides them or you have discovered reliable queries.',
     parameters: {
       type: 'object', additionalProperties: false,
-      properties: { taskId: identifier, after: revision }, required: ['taskId'],
+      properties: { taskId: identifier, after: revision, metrics: metricConfig }, required: ['taskId'],
     },
     output,
     async execute(args, exec) {
-      const { taskId, after } = args as { taskId: string; after?: number }
+      const { taskId, after, metrics } = args as { taskId: string; after?: number; metrics?: object }
       const result = await request(() => client.resume(taskId, after, exec.signal))
       const task = incidentRecord(incidentRecord(result).task)
-      const profile = task.scenario === 'http_5xx' && task.phase !== 'finished' ? await metricProfile(exec.signal) : undefined
+      const supplied = metrics && parseIncidentMetricProfile({ profile: { ...metrics, ...incidentRecord(task.target) } })
+      const previous = exec.agent && active.get(exec.agent)
+      const profile = task.scenario === 'http_5xx' && task.phase !== 'finished'
+        ? supplied ?? (previous?.taskId === taskId ? previous.metricProfile : undefined) ?? await metricProfile(exec.signal)
+        : undefined
+      if (exec.agent && previous?.taskId === taskId && task.taskId === taskId && task.phase === 'finished') active.delete(exec.agent)
       if (exec.agent && task.taskId === taskId && task.phase !== 'finished') {
         active.set(exec.agent, { taskId, target: task.target, scenario: task.scenario,
           ...(profile ? { metricProfile: profile } : {}) })
@@ -194,11 +240,16 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
           properties: {
             kind: { type: 'string', enum: ['phase', 'decision', 'finish'] },
             phase: { type: 'string', enum: ['scope', 'collecting', 'waiting_diagnosis', 'evaluating'] },
-            reference: string, outcome: string, traceId: string, diagnosisId: string,
+            outcome: { type: 'string', enum: ['sufficient', 'partial', 'needs_human', 'cancelled'] },
             source: { type: 'string', enum: ['model', 'user'] },
-            summary: { type: 'string', maxLength: 500 },
-            evidenceRefs: { type: 'array', items: string, maxItems: 20 },
+            summary: { type: 'string', minLength: 1, maxLength: 500, pattern: '^[^\\r\\n]+$' },
+            evidenceRefs: { type: 'array', items: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$' }, maxItems: 20 },
           },
+          allOf: [
+            { if: { properties: { kind: { const: 'phase' } } }, then: { required: ['phase'] } },
+            { if: { properties: { kind: { const: 'decision' } } }, then: { required: ['source', 'summary', 'evidenceRefs'] } },
+            { if: { properties: { kind: { const: 'finish' } } }, then: { required: ['outcome', 'summary', 'evidenceRefs'] } },
+          ],
         },
       },
       required: ['taskId', 'eventId', 'revision', 'event'],
@@ -212,8 +263,19 @@ export function registerIncidentTools(ctx: Context, origin: string, profile?: In
         event: Parameters<IncidentClient['append']>[3]
       }
       return request(async () => {
+        if (event.kind === 'finish' || event.kind === 'decision') {
+          if (!Array.isArray(event.evidenceRefs)) {
+            return { status: 'invalid', field: 'evidenceRefs', message: '缺少 evidenceRefs。没有证据时传空数组。' }
+          }
+          if (event.kind === 'finish' && !['sufficient', 'partial', 'needs_human', 'cancelled'].includes(event.outcome)) {
+            return { status: 'invalid', field: 'outcome', message: '非法 outcome。可选 sufficient、partial、needs_human 或 cancelled。' }
+          }
+        }
         if (event.kind === 'finish') {
           const history = await incidentHistory(after => client.resume(taskId, after, exec.signal))
+          if (history?.events.some(row => row.eventId === eventId)) {
+            return client.append(taskId, eventId, expected, event, exec.signal)
+          }
           if (!history || history.task.revision !== expected) {
             return { status: 'conflict', message: '任务证据已更新，请续办后重新提交结论。' }
           }

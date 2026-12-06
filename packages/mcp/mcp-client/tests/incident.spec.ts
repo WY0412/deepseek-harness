@@ -45,6 +45,17 @@ it('registers the three incident actions and reads through the ToolRuntime', asy
     expect(ctx.tools.schemas().map(tool => tool.name).sort()).toEqual([
       'dsh_incident_record', 'dsh_incident_resume', 'dsh_incident_start',
     ])
+    const taskId = 'fb6119e0-48f8-4cf9-8782-98bc8777662e'
+    const eventId = '6f2c8b41-3a97-4d05-9e63-b1f7a2c4d8e6'
+    for (const [event, field] of [
+      [{ kind: 'finish', outcome: 'partial', summary: 'summary' }, 'evidenceRefs'],
+      [{ kind: 'finish', outcome: 'no_active_restart_loop', summary: 'summary', evidenceRefs: [] }, 'outcome'],
+    ] as const) {
+      const rejected = await ctx.tools.execute({ callId: ToolCallId(field), name: 'dsh_incident_record',
+        arguments: { taskId, eventId, revision: 6, event }, signal: new AbortController().signal })
+      expect(JSON.stringify(rejected)).toContain(field)
+      expect(fetcher).not.toHaveBeenCalled()
+    }
     const result = await ctx.tools.execute({ callId: ToolCallId('task-resume'), name: 'dsh_incident_resume',
       arguments: { taskId: 'fb6119e0-48f8-4cf9-8782-98bc8777662e' }, signal: new AbortController().signal })
     expect(result).toMatchObject({ isError: false, value: { task: { phase: 'waiting_diagnosis' } } })
