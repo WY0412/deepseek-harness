@@ -43,7 +43,7 @@
   zh: 048f08361b799667
 /deepseek-ai-dsh-mcp-client/understand-the-implementation/tool-execution-internals:
   en: b4333df1bd3f027c
-  zh: 6bb4be691452c27a
+  zh: 8e10b359552b738b
 /deepseek-ai-dsh-mcp-client/understand-the-implementation/environment-scrubbing-stdio:
   en: fef482a6f8cc789f
   zh: 08f4c594ec83b4a1
@@ -54,8 +54,8 @@
   en: 215e7ba838619b7b
   zh: a311da3843709f90
 /deepseek-ai-dsh-mcp-client/model-experience/discovered-mcp-tools:
-  en: 6d57f206272baf74
-  zh: 65cb94b4ebf71707
+  en: 9f6397197d9a607d
+  zh: 79cf93aaf2e25a39
 /deepseek-ai-dsh-mcp-client/model-experience/discovered-mcp-tools/what-the-model-sees:
   en: 866a129e71634e0e
   zh: b27e4b22a07c2f26
@@ -69,7 +69,7 @@
   en: a8503137ad03720c
   zh: 611a2dadf7c0c706
 /deepseek-ai-dsh-mcp-client/model-experience/tool-call-history-and-results/what-the-model-sees:
-  en: 5b3a7fe5bf11e73b
+  en: 892b01638941e340
   zh: e015c2468962fcf3
 /deepseek-ai-dsh-mcp-client/model-experience/tool-call-history-and-results/token-effect:
   en: cc030374eca00e1c
