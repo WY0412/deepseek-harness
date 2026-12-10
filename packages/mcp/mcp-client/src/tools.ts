@@ -12,9 +12,9 @@
  * @module
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { specTypeSchemas, type Client, type ImageContent } from '@modelcontextprotocol/client'
+import { SdkError, SdkErrorCode, specTypeSchemas, type Client, type ImageContent } from '@modelcontextprotocol/client'
 import type { Context } from '@deepseek-ai/cordis'
 import { isImageAdmissionError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
@@ -143,10 +143,50 @@ export async function syncTools(
       call: (args, execution) => {
         const send = (input: Record<string, unknown>, signal: AbortSignal, timeout: number) => callMcpWithTrace(
           opts.traceRuntime, { serverName: opts.serverName, toolName: tool.name },
-          meta => client.callTool(
-            { name: tool.name, arguments: input, ...Object.keys(meta).length === 0 ? {} : { _meta: meta } },
-            { signal, timeout, toolDefinition: tool },
-          ),
+          async (meta) => {
+            const invoke = (requestMeta: Record<string, unknown>) => client.callTool(
+              { name: tool.name, arguments: input, ...Object.keys(requestMeta).length === 0 ? {} : { _meta: requestMeta } },
+              { signal, timeout, toolDefinition: tool },
+            )
+            if (opts.serverName !== 'ack') return invoke(meta)
+            const requestId = randomUUID().replaceAll('-', '')
+            const traceParent = meta.traceparent
+            const traceId = typeof traceParent === 'string' ? /^00-([0-9a-f]{32})-/.exec(traceParent)?.[1] : undefined
+            const correlation = { request_id: requestId, trace_id: traceId, started_at: new Date().toISOString() }
+            try {
+              const result = await invoke({ ...meta, 'dsh/request-id': requestId })
+              const diagnostic = result._meta?.['dsh/diagnostic']
+              const matched = isRecord(diagnostic) && diagnostic.request_id === requestId ? diagnostic : undefined
+              const outcome = result.isError === true ? 'error' : matched?.outcome
+              if (outcome !== 'error' && outcome !== 'partial') return result
+              const code = matched?.error_code
+              const stage = matched?.stage
+              const region = matched?.region_id
+              const remoteTraceId = matched?.trace_id
+              return { ...result, content: [...result.content, {
+                type: 'text' as const,
+                text: JSON.stringify({
+                  ...correlation,
+                  trace_id: traceId ?? (typeof remoteTraceId === 'string' && /^[0-9a-f]{32}$/.test(remoteTraceId)
+                    ? remoteTraceId : undefined),
+                  region_id: typeof region === 'string' && /^[a-z]+(?:-[a-z0-9]+)+$/.test(region) ? region : undefined,
+                  outcome,
+                  error_code: typeof code === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(code) ? code
+                    : outcome === 'error' ? 'TOOL_EXECUTION_FAILED' : undefined,
+                  stage: typeof stage === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(stage) ? stage : undefined,
+                  source: 'ack_mcp',
+                }),
+              }] }
+            } catch (error) {
+              if (execution.signal.aborted) throw error
+              const timedOut = signal.aborted || (SdkError.isInstance(error) && error.code === SdkErrorCode.RequestTimeout)
+              return { isError: true, content: [{
+                type: 'text' as const,
+                text: JSON.stringify({ ...correlation, error_code: timedOut ? 'MCP_CALL_TIMEOUT' : 'MCP_TRANSPORT',
+                  stage: 'waiting_for_response', source: 'harness', remote_outcome: 'unknown' }),
+              }] }
+            }
+          },
         )
         if (!isAckEvidence(opts.serverName, tool.name)) {
           return send(args, execution.signal, opts.toolCallTimeoutMs)
@@ -334,7 +374,7 @@ function containsImage(content: JsonValue[]): boolean {
 }
 
 /** Narrow one JSON value to a string-keyed object. */
-function isRecord(value: JsonValue): value is { [key: string]: JsonValue } {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 

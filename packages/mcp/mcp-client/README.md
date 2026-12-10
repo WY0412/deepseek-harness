@@ -158,6 +158,8 @@ Read these pages when the package-level contract is not enough. They move from t
 
 ### Discovered MCP tools
 
+For the configured `ack` server, failed and partial tool results can include a request ID and a Trace ID. A transport timeout includes the original request ID and reports the remote outcome as unknown.
+
 #### What the model sees
 
 After discovery succeeds, SDK-admitted MCP tools appear as native tools named `mcp__<serverName>__<rawName>` (or their deterministic normalized form), with the server description and input schema. A re-sync replaces the generation; disposal or an exhausted reconnect budget removes it. A server without the tools capability connects with an empty tool set.

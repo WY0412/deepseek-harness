@@ -1,3 +1,4 @@
+import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { Context } from '@deepseek-ai/cordis'
@@ -1237,6 +1238,53 @@ it.each([true, false])('applies the ACK transport deadline with configured turn 
     expect(sent?.remaining_ms).toBeGreaterThan(0)
     expect(sent?.remaining_ms).toBeLessThanOrEqual(withBudget ? 1_000 : 10_000)
     expect(options).toMatchObject({ timeout: sent?.remaining_ms })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('returns the pre-dispatch ACK request id after an MCP timeout', async () => {
+  const ctx = await mountRegistry()
+  try {
+    const client = createMockClient([{ name: 'query_prometheus', inputSchema: { type: 'object' } }])
+    client.callTool.mockRejectedValueOnce(new SdkError(SdkErrorCode.RequestTimeout, 'internal transport detail'))
+    await syncTools(client as never, ctx, { ...defaultOpts, serverName: 'ack' }, new Map())
+    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('ack-timeout'),
+      name: 'mcp__ack__query_prometheus', arguments: {} })
+    const request = client.callTool.mock.calls[0]?.[0]
+    expect(request?._meta).toMatchObject({ 'dsh/request-id': expect.stringMatching(/^[0-9a-f]{32}$/) })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('MCP_CALL_TIMEOUT')
+    expect(JSON.stringify(result.content)).toContain(String((request?._meta as Record<string, string>)['dsh/request-id']))
+    expect(JSON.stringify(result.content)).not.toContain('internal transport detail')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('projects matching ACK diagnostics without changing canonical structured data', async () => {
+  const ctx = await mountRegistry()
+  try {
+    const client = createMockClient([{ name: 'query_prometheus', inputSchema: { type: 'object' } }])
+    const structuredContent = { error: { error_code: 'MissingEndpoint' } }
+    client.callTool.mockImplementationOnce(async (params) => {
+      const requestId = (params?._meta as Record<string, string>)['dsh/request-id']
+      return {
+        content: [{ type: 'text', text: 'Endpoint unavailable' }], structuredContent,
+        _meta: { 'dsh/diagnostic': {
+          request_id: requestId, outcome: 'error', error_code: 'MissingEndpoint',
+          stage: 'resolve_endpoint', trace_id: 'b'.repeat(32), region_id: 'cn-hangzhou',
+          ignored: 'private metadata',
+        } },
+      }
+    })
+    await syncTools(client as never, ctx, { ...defaultOpts, serverName: 'ack' }, new Map())
+    const result = await ctx.tools.execute({ signal: testToolSignal, callId: ToolCallId('ack-failure'),
+      name: 'mcp__ack__query_prometheus', arguments: {} })
+    expect(result.value).toMatchObject({ structuredContent })
+    expect(JSON.stringify(result.content)).toContain('resolve_endpoint')
+    expect(JSON.stringify(result.content)).toContain('cn-hangzhou')
+    expect(JSON.stringify(result.content)).not.toContain('private metadata')
   } finally {
     await ctx.fiber.dispose()
   }
